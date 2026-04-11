@@ -1,0 +1,84 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-cream text-espresso font-sans antialiased;
+  }
+
+  h1, h2, h3, h4 {
+    @apply font-serif;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply bg-brown text-cream px-6 py-3 rounded-lg font-medium
+           hover:bg-brown-dark transition-all duration-300 ease-in-out
+           shadow-soft hover:shadow-elevated active:scale-[0.98];
+  }
+
+  .btn-secondary {
+    @apply bg-transparent text-brown border border-brown px-6 py-3 rounded-lg font-medium
+           hover:bg-brown hover:text-cream transition-all duration-300 ease-in-out;
+  }
+
+  .btn-accent {
+    @apply bg-accent text-cream px-6 py-3 rounded-lg font-medium
+           hover:bg-amber-700 transition-all duration-300 ease-in-out
+           shadow-soft hover:shadow-elevated;
+  }
+
+  .card {
+    @apply bg-white rounded-xl shadow-card border border-sand/50
+           transition-all duration-300 hover:shadow-soft;
+  }
+
+  .input-field {
+    @apply w-full px-4 py-3 bg-off-white border border-sand rounded-lg
+           text-espresso placeholder:text-warm-gray
+           focus:outline-none focus:ring-2 focus:ring-tan/50 focus:border-tan
+           transition-all duration-200;
+  }
+
+  .label {
+    @apply block text-sm font-medium text-brown-dark mb-1.5;
+  }
+
+  .section-title {
+    @apply font-serif text-3xl md:text-4xl text-espresso font-semibold;
+  }
+
+  .section-subtitle {
+    @apply text-warm-gray text-lg max-w-2xl;
+  }
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #F5F0E8;
+}
+::-webkit-scrollbar-thumb {
+  background: #C4A882;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #8B6F47;
+}
+
+/* Page transition */
+.page-enter {
+  opacity: 0;
+  transform: translateY(10px);
+}
+.page-enter-active {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 300ms ease-out, transform 300ms ease-out;
+}
