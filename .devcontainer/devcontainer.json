@@ -1,12 +1,19 @@
 {
   "name": "BuildUp Smart Resume Builder",
-  "image": "mcr.microsoft.com/devcontainers/java:21",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "app",
+  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
   "features": {
     "ghcr.io/devcontainers/features/node:1": {
       "version": "20"
     }
   },
-  "forwardPorts": [3000, 8080],
+  "remoteEnv": {
+    "MONGODB_URI": "mongodb://localhost:27017/resume_Builder_v1",
+    "VITE_API_BASE_URL": "",
+    "VITE_PROXY_TARGET": "http://localhost:8080"
+  },
+  "forwardPorts": [3000, 8080, 27017],
   "portsAttributes": {
     "3000": {
       "label": "Frontend (React / Vite)",
@@ -14,11 +21,14 @@
     },
     "8080": {
       "label": "Backend (Spring Boot API)",
-      "onAutoForward": "notify",
-      "visibility": "public"
+      "onAutoForward": "notify"
+    },
+    "27017": {
+      "label": "MongoDB 7 (Local Container)",
+      "onAutoForward": "silent"
     }
   },
-  "postCreateCommand": "chmod +x resumeBuilder-BackEnd/mvnw && cd resumeBuilder-FrontEnd && npm install",
+  "postCreateCommand": "chmod +x resumeBuilder-BackEnd/mvnw scripts/start-dev.sh && [ -f resumeBuilder-BackEnd/.env ] || cp resumeBuilder-BackEnd/.env.example resumeBuilder-BackEnd/.env && [ -f resumeBuilder-FrontEnd/.env ] || cp resumeBuilder-FrontEnd/.env.example resumeBuilder-FrontEnd/.env && cd resumeBuilder-FrontEnd && npm install",
   "customizations": {
     "vscode": {
       "extensions": [

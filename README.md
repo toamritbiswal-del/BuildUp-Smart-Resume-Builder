@@ -56,7 +56,25 @@ resumeBuilder/
 
 ## 🚀 Getting Started
 
-### Prerequisites
+### Option A: GitHub Codespaces / Dev Containers (Zero local software required)
+Open the repository on GitHub → **Code → Codespaces → Create codespace on main** (or open in VS Code with the *Dev Containers* extension).
+Java 21, Node 20, and a local MongoDB 7 container are provisioned automatically via `.devcontainer/`.
+Fill in optional API keys in `resumeBuilder-BackEnd/.env` (created from `.env.example`), then run:
+```bash
+./scripts/start-dev.sh
+```
+Open the forwarded port **`3000`** (Vite proxies `/api` to `http://localhost:8080` automatically).
+
+### Option B: Full-Stack Docker (Only Docker required — no Java, Maven, Node, or local MongoDB needed)
+```bash
+docker compose up --build
+```
+*(Optional: set `GEMINI_API_KEY`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `CLOUDINARY_*`, `RAZORPAY_*`, and `JWT_SECRET` in your shell or a root `.env` file.)*
+Open **`http://localhost:3000`**.
+
+### Option C: Local Native Run
+
+#### Prerequisites
 - [Node.js](https://nodejs.org/en) (v18+)
 - [Java Development Kit 21](https://jdk.java.net/21/)
 - [Maven](https://maven.apache.org/)
