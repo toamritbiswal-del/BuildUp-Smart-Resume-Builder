@@ -1,16 +1,25 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Upload, Sparkles, CheckCircle2, ChevronRight, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Modal from '../Modal/Modal';
 import { parsePdfResume, analyzeResume } from '../../api/aiApi';
 import LoadingSpinner from '../LoadingSpinner/LoadingSpinner';
 
-export default function AIAssistantModal({ isOpen, onClose, currentResume, onResumeParsed, applyRecommendation }) {
-  const [activeTab, setActiveTab] = useState('upload'); // 'upload' | 'analyze'
+export default function AIAssistantModal({ isOpen, onClose, currentResume, onResumeParsed, applyRecommendation, initialTab = 'upload' }) {
+  const [activeTab, setActiveTab] = useState(initialTab); // 'upload' | 'analyze'
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [jobDescription, setJobDescription] = useState('');
+  const [jobDescription, setJobDescription] = useState(currentResume?.jobDescription || '');
   const [analysisResult, setAnalysisResult] = useState(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab(initialTab);
+      if (currentResume?.jobDescription) {
+        setJobDescription(currentResume.jobDescription);
+      }
+    }
+  }, [isOpen, initialTab, currentResume?.jobDescription]);
 
   const handleFileChange = (e) => {
     if (e.target.files && e.target.files.length > 0) {

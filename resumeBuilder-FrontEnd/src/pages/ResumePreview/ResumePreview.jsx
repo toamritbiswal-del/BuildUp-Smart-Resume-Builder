@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { getResumeById } from '../../api/resumeApi';
 import { sendResumeByEmail } from '../../api/emailApi';
-import { Download, Mail, ChevronLeft, Send } from 'lucide-react';
+import { Download, Mail, ChevronLeft, Send, Printer } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { jsPDF } from 'jspdf';
 import toast from 'react-hot-toast';
@@ -48,8 +48,26 @@ export default function ResumePreview() {
     const pdf = new jsPDF('p', 'mm', 'a4');
     const pdfWidth = pdf.internal.pageSize.getWidth();
     const pdfHeight = pdf.internal.pageSize.getHeight();
-    pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+    const imgHeight = (canvas.height * pdfWidth) / canvas.width;
+
+    let heightLeft = imgHeight;
+    let position = 0;
+
+    pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
+    heightLeft -= pdfHeight;
+
+    while (heightLeft > 0) {
+      position -= pdfHeight;
+      pdf.addPage();
+      pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
+      heightLeft -= pdfHeight;
+    }
+
     return pdf;
+  };
+
+  const handlePrint = () => {
+    window.print();
   };
 
   const handleDownload = async () => {
@@ -108,7 +126,7 @@ export default function ResumePreview() {
       <Navbar />
 
       {/* Actions Bar */}
-      <div className="bg-white border-b border-sand/60 sticky top-16 z-40">
+      <div className="bg-white border-b border-sand/60 sticky top-16 z-40 no-print">
         <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <Link to={`/resume/${id}/edit`} className="p-2 rounded-lg hover:bg-beige transition-colors">
@@ -120,6 +138,9 @@ export default function ResumePreview() {
             <button onClick={() => setEmailModal(true)} className="btn-secondary !py-2 !px-4 text-sm flex items-center gap-1.5">
               <Mail size={14} /> Email
             </button>
+            <button onClick={handlePrint} className="btn-secondary !py-2 !px-4 text-sm flex items-center gap-1.5" title="Save as selectable-text, ATS-friendly PDF">
+              <Printer size={14} /> ATS PDF
+            </button>
             <button onClick={handleDownload} disabled={downloading} className="btn-primary !py-2 !px-4 text-sm flex items-center gap-1.5">
               <Download size={14} /> {downloading ? 'Generating…' : 'Download PDF'}
             </button>
@@ -128,8 +149,8 @@ export default function ResumePreview() {
       </div>
 
       {/* Preview */}
-      <div className="max-w-5xl mx-auto px-4 py-10">
-        <div className="bg-white shadow-elevated rounded-lg overflow-hidden mx-auto" style={{ maxWidth: '210mm' }} ref={previewRef}>
+      <div className="max-w-5xl mx-auto px-4 py-10 print-container">
+        <div id="printable-resume" className="bg-white shadow-elevated rounded-lg overflow-hidden mx-auto" style={{ maxWidth: '210mm' }} ref={previewRef}>
           <TemplateComponent resume={resume} />
         </div>
       </div>

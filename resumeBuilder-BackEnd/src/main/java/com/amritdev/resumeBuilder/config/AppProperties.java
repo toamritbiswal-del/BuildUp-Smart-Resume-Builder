@@ -51,6 +51,7 @@ public class AppProperties {
     // Bound from: app.base-url = http://localhost:8080
     // Kebab-case (app.base-url) → camelCase (baseUrl) via Spring's relaxed binding
     private String baseUrl;
+    private String frontendUrl;
 
     public String getBaseUrl() {
         return baseUrl;
@@ -59,5 +60,13 @@ public class AppProperties {
     public void setBaseUrl(String baseUrl) {
         // Spring calls this setter automatically during application startup
         this.baseUrl = baseUrl;
+    }
+
+    public String getFrontendUrl() {
+        return frontendUrl;
+    }
+
+    public void setFrontendUrl(String frontendUrl) {
+        this.frontendUrl = frontendUrl;
     }
 }

@@ -32,11 +32,11 @@ public class PaymentController {
     @PostMapping("/create-order")
     public ResponseEntity<?> createOrder(@RequestBody Map<String, Object> request, Authentication authentication)
             throws RazorpayException {
-
-        if (!request.get("plan").toString().equalsIgnoreCase(AppConstants.PREMIUM)) {
-            return ResponseEntity.badRequest().body("Invalid plan");
+        Object planObj = request.get("plan");
+        if (Objects.isNull(planObj) || !planObj.toString().equalsIgnoreCase(AppConstants.PREMIUM)) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Invalid plan"));
         }
-        Payment payment = paymentService.createOrder(authentication.getPrincipal(), request.get("plan").toString());
+        Payment payment = paymentService.createOrder(authentication.getPrincipal(), AppConstants.PREMIUM);
         Map<String, Object> response = Map.of("orderId", payment.getRazorpayOrderId(), "amount", payment.getAmount(),
                 "currency", payment.getCurrency(), "receipt", payment.getReceipt());
         return ResponseEntity.ok(response);
@@ -44,14 +44,22 @@ public class PaymentController {
     }
 
     @PostMapping("/verify-payment")
-    public ResponseEntity<?> verifyPayment(@RequestBody Map<String, Object> request) throws RazorpayException {
-        String razorpayOrderId = request.get("razorpay_order_id").toString();
-        String razorpayPaymentId = request.get("razorpay_payment_id").toString();
-        String razorpaySignature = request.get("razorpay_signature").toString();
-        if (Objects.isNull(razorpayOrderId) || Objects.isNull(razorpayPaymentId) || Objects.isNull(razorpaySignature)) {
+    public ResponseEntity<?> verifyPayment(@RequestBody Map<String, Object> request, Authentication authentication)
+            throws RazorpayException {
+        Object orderIdObj = request.get("razorpay_order_id");
+        Object paymentIdObj = request.get("razorpay_payment_id");
+        Object signatureObj = request.get("razorpay_signature");
+        if (Objects.isNull(orderIdObj) || Objects.isNull(paymentIdObj) || Objects.isNull(signatureObj)) {
             return ResponseEntity.badRequest().body(Map.of("message", "Invalid request"));
         }
-        boolean isValid = paymentService.verifyPayment(razorpayOrderId, razorpayPaymentId, razorpaySignature);
+        String razorpayOrderId = orderIdObj.toString();
+        String razorpayPaymentId = paymentIdObj.toString();
+        String razorpaySignature = signatureObj.toString();
+        if (razorpayOrderId.isBlank() || razorpayPaymentId.isBlank() || razorpaySignature.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Invalid request"));
+        }
+        boolean isValid = paymentService.verifyPayment(razorpayOrderId, razorpayPaymentId, razorpaySignature,
+                authentication.getPrincipal());
         if (isValid) {
             return ResponseEntity.ok(Map.of("message", "Payment verified successfully"));
         }
@@ -65,8 +73,8 @@ public class PaymentController {
     }
 
     @GetMapping("/order/{orderId}")
-    public ResponseEntity<?> getOrderDetails(@PathVariable String orderId) {
-        Payment paymentDetails = paymentService.getPaymentDetails(orderId);
+    public ResponseEntity<?> getOrderDetails(@PathVariable String orderId, Authentication authentication) {
+        Payment paymentDetails = paymentService.getPaymentDetails(orderId, authentication.getPrincipal());
         return ResponseEntity.ok(paymentDetails);
     }
 

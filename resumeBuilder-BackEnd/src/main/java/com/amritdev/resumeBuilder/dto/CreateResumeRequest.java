@@ -13,4 +13,8 @@ import lombok.NoArgsConstructor;
 public class CreateResumeRequest {
     @NotBlank(message = "Title is required")
     private String title;
+    private String careerTrack;
+    private String targetRole;
+    private String targetCompany;
+    private String jobDescription;
 }

@@ -95,7 +95,7 @@ public class AuthController {
      */
     @PostMapping(AppConstants.REGISTER)
     public ResponseEntity<?> register(@Valid @RequestBody RegisterRequest request) {
-        log.info("Inside AuthController: register() {}", request);
+        log.info("Inside AuthController: register() for email: {}", request.getEmail());
         AuthResponse response = authService.register(request);
         // Map.of() creates an immutable single-entry map — wraps the response in a JSON
         // object
@@ -126,7 +126,7 @@ public class AuthController {
 
     @PostMapping(AppConstants.LOGIN)
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
-        log.info("Inside AuthController: login() {}", request);
+        log.info("Inside AuthController: login() for email: {}", request.getEmail());
         AuthResponse response = authService.login(request);
         log.info("Inside AuthController: login() - login successful");
         return ResponseEntity.status(HttpStatus.OK).body(Map.of("response", response));

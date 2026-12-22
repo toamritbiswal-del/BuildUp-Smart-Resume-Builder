@@ -23,6 +23,11 @@ public class Resume {
     private String id;
     private String userId;
     private String title;
+    private String careerTrack;
+    private String targetRole;
+    private String targetCompany;
+    private String jobDescription;
+    private AtsSnapshot atsSnapshot;
     private String thumbnailLink;
     private Template template;
     private ProfileInfo profileInfo;
@@ -140,5 +145,18 @@ public class Resume {
     @Builder
     public static class Interest {
         private String name;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class AtsSnapshot {
+        private Integer overallScore;
+        private Integer jdMatchScore;
+        private Integer matchedKeywords;
+        private Integer totalKeywords;
+        private String grade;
+        private String updatedAt;
     }
 }

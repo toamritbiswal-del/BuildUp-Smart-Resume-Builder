@@ -101,10 +101,10 @@ public class EmailService {
         // true = multipart (needed for HTML), "UTF-8" = support special characters
         MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
 
-        helper.setFrom(fromEmail); // From: toamritbiswal@gmail.com
+        helper.setFrom(fromEmail);
         helper.setTo(to); // To: recipient
         helper.setSubject(subject); // Subject line
-        helper.setText(emailMessage, true); // true = treat content as HTML
+        helper.setText(emailMessage, false); // Plain text prevents user-supplied HTML injection
         helper.addAttachment(fileName, new ByteArrayResource(attachment));
 
         mailSender.send(message); // Hands off to SMTP — blocks until sent or fails

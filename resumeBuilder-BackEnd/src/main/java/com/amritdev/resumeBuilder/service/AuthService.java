@@ -64,6 +64,7 @@ import com.amritdev.resumeBuilder.dto.AuthResponse;
 import com.amritdev.resumeBuilder.dto.LoginRequest;
 import com.amritdev.resumeBuilder.dto.RegisterRequest;
 import com.amritdev.resumeBuilder.exception.ResourceExistsException;
+import com.amritdev.resumeBuilder.exception.ResourceNotFoundException;
 import com.amritdev.resumeBuilder.repository.UserRepository;
 import com.amritdev.resumeBuilder.utl.JwtUtil;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -82,9 +83,8 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
 
-    // Reads "app.base-url" from application.properties at startup
-    @Value("${app.base-url}")
-    private String appBaseUrl;
+    @Value("${app.frontend-url:http://localhost:3000}")
+    private String frontendUrl;
 
     /**
      * Registers a new user:
@@ -96,7 +96,7 @@ public class AuthService {
      * 5. Map saved User back to AuthResponse DTO and return
      */
     public AuthResponse register(RegisterRequest request) {
-        log.info("Inside AuthService: register() {}", request);
+        log.info("Inside AuthService: register() for email: {}", request.getEmail());
 
         // Guard clause — fail fast if email already registered
         if (userRepository.existsByEmail(request.getEmail())) {
@@ -118,7 +118,7 @@ public class AuthService {
      */
     private void sendVerificationEmail(User newUser) {
         try {
-            String link = appBaseUrl + "/api/auth/verify-email?token=" + newUser.getVerificationToken();
+            String link = frontendUrl + "/verify-email?token=" + newUser.getVerificationToken();
             String htmlContent = "<div style='font-family: Arial, sans-serif; color: #333;'>"
                     + "<h2 style='color: #007bff;'>Verify Your Email Address</h2>"
                     + "<p>Thank you for registering with Resume Builder.</p>"
@@ -149,7 +149,6 @@ public class AuthService {
                 .profileImageUrl(newUser.getProfileImageUrl())
                 .subscriptionPlan(newUser.getSubscriptionPlan())
                 .emailVerified(newUser.isEmailVerified())
-                .token(newUser.getVerificationToken())
                 .createdAt(newUser.getCreatedAt())
                 .updatedAt(newUser.getUpdatedAt())
                 .build();
@@ -195,29 +194,29 @@ public class AuthService {
         User user = userRepository.findByVerificationToken(token)
                 .orElseThrow(() -> {
                     log.warn("verifyEmail() - invalid or expired token provided");
-                    return new RuntimeException("Invalid verification token");
+                    return new IllegalArgumentException("Invalid verification token");
                 });
 
         if (user.isEmailVerified()) {
             log.warn("verifyEmail() - email already verified for user: {}", user.getEmail());
-            throw new RuntimeException("Email already verified");
+            throw new IllegalStateException("Email already verified");
         }
 
-        if (user.getVerificationExpires().isBefore(LocalDateTime.now())) {
+        if (user.getVerificationExpires() == null || user.getVerificationExpires().isBefore(LocalDateTime.now())) {
             log.warn("verifyEmail() - verification token expired for user: {}", user.getEmail());
-            throw new RuntimeException("Verification token expired");
+            throw new IllegalArgumentException("Verification token expired");
         }
 
         // Mark email as verified and clear the token (one-time use)
         user.setEmailVerified(true);
-        user.setVerificationToken(UUID.randomUUID().toString());
-        user.setVerificationExpires(LocalDateTime.now().plusHours(24));
+        user.setVerificationToken(null);
+        user.setVerificationExpires(null);
         userRepository.save(user);
         log.info("verifyEmail() - email successfully verified for user: {}", user.getEmail());
     }
 
     public AuthResponse login(LoginRequest request) {
-        log.info("Inside AuthService: login() {}", request);
+        log.info("Inside AuthService: login() for email: {}", request.getEmail());
         User existingUser = userRepository.findByEmail(request.getEmail())
                 .orElseThrow(() -> new BadCredentialsException("User Not Found"));
 
@@ -239,9 +238,9 @@ public class AuthService {
     public void resendVerificationEmail(String email) {
         log.info("Inside AuthService: resendVerificationEmail() - email received: {}", email);
         User existingUser = userRepository.findByEmail(email)
-                .orElseThrow(() -> new ResourceExistsException("User Not Found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User Not Found"));
         if (existingUser.isEmailVerified()) {
-            throw new ResourceExistsException("Email already verified");
+            throw new IllegalStateException("Email already verified");
         }
         existingUser.setVerificationToken(UUID.randomUUID().toString());
         existingUser.setVerificationExpires(LocalDateTime.now().plusHours(24));

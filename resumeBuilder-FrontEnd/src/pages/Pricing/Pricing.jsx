@@ -7,7 +7,7 @@ import toast from 'react-hot-toast';
 import Navbar from '../../components/Navbar/Navbar';
 import Footer from '../../components/Footer/Footer';
 
-const RAZORPAY_KEY = 'rzp_test_SWGuVY62IGYznW';
+const RAZORPAY_KEY = import.meta.env.VITE_RAZORPAY_KEY || '';
 
 export default function Pricing() {
   const { user, updateUser } = useAuth();
@@ -15,6 +15,10 @@ export default function Pricing() {
   const isPremium = user?.subscriptionPlan === 'Premium';
 
   const handleUpgrade = async () => {
+    if (!RAZORPAY_KEY) {
+      toast.error('Payment gateway is not configured');
+      return;
+    }
     setLoading(true);
     try {
       const res = await createOrder('Premium');

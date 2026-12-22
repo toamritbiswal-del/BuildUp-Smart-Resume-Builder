@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { getResumeById, updateResume, uploadResumeImages } from '../../api/resumeApi';
 import { getTemplates } from '../../api/templateApi';
@@ -6,18 +6,24 @@ import { useAuth } from '../../context/AuthContext';
 import {
   User, Mail, Phone, MapPin, Globe,
   Briefcase, GraduationCap, Code2, FolderOpen, Award, Languages, Heart,
-  Plus, Trash2, Eye, Save, ChevronLeft, Palette, Lock, Sparkles
+  Plus, Trash2, Eye, Save, ChevronLeft, Palette, Lock, Sparkles,
+  Gauge, FileSearch, ArrowRight, Target, Upload
 } from 'lucide-react';
 import { FaLinkedin, FaGithub } from 'react-icons/fa';
 import toast from 'react-hot-toast';
 import Navbar from '../../components/Navbar/Navbar';
 import LoadingSpinner from '../../components/LoadingSpinner/LoadingSpinner';
 import AIAssistantModal from '../../components/AIAssistantModal/AIAssistantModal';
+import AIRewriteModal from '../../components/AIRewriteModal/AIRewriteModal';
+import ATSScoreRing from '../../components/ATSScoreRing/ATSScoreRing';
+import ATSInsightsPanel from '../../components/ATSInsightsPanel/ATSInsightsPanel';
+import { evaluateResumeATS } from '../../utils/atsScoringEngine';
 import Template1 from '../../components/ResumeTemplates/Template1';
 import Template2 from '../../components/ResumeTemplates/Template2';
 import Template3 from '../../components/ResumeTemplates/Template3';
 
 const TABS = [
+  { key: 'ats', label: 'ATS Coach', icon: Gauge },
   { key: 'profile', label: 'Profile', icon: User },
   { key: 'contact', label: 'Contact', icon: Mail },
   { key: 'experience', label: 'Experience', icon: Briefcase },
@@ -41,6 +47,17 @@ export default function ResumeEditor() {
   const [activeTab, setActiveTab] = useState('profile');
   const [templateInfo, setTemplateInfo] = useState(null);
   const [showAIAssistant, setShowAIAssistant] = useState(false);
+  const [aiInitialTab, setAiInitialTab] = useState('upload');
+  const [showAtsPreview, setShowAtsPreview] = useState(false);
+  const [baselineScore, setBaselineScore] = useState(null);
+  const [rewriteTarget, setRewriteTarget] = useState(null); // { fieldLabel, originalText, onApprove }
+
+  const atsReport = useMemo(() => evaluateResumeATS(resume), [resume]);
+  const issueCount = useMemo(
+    () => atsReport.insights.filter((i) => i.severity === 'critical' || i.severity === 'warning').length,
+    [atsReport.insights]
+  );
+  const scoreDelta = baselineScore !== null ? atsReport.combinedScore - baselineScore : 0;
 
   useEffect(() => {
     loadResume();
@@ -51,6 +68,8 @@ export default function ResumeEditor() {
     try {
       const res = await getResumeById(id);
       setResume(res.data);
+      const initialReport = evaluateResumeATS(res.data);
+      setBaselineScore((prev) => (prev === null ? initialReport.combinedScore : prev));
     } catch (err) {
       toast.error('Failed to load resume');
     } finally {
@@ -70,15 +89,49 @@ export default function ResumeEditor() {
   const saveResume = useCallback(async (updatedData) => {
     setSaving(true);
     try {
-      const res = await updateResume(id, updatedData);
+      const snapshot = evaluateResumeATS(updatedData);
+      const payload = {
+        ...updatedData,
+        atsSnapshot: {
+          overallScore: snapshot.overallScore,
+          jdMatchScore: snapshot.jdMatchScore,
+          matchedKeywords: snapshot.keywordAnalysis.matched.length,
+          totalKeywords: snapshot.keywordAnalysis.jdKeywords.length,
+          grade: snapshot.grade.label,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+      const res = await updateResume(id, payload);
       setResume(res.data);
       toast.success('Saved', { duration: 1500, icon: '✓' });
     } catch (err) {
-      toast.error('Failed to save');
+      toast.error(err.response?.data?.message || 'Failed to save');
     } finally {
       setSaving(false);
     }
   }, [id]);
+
+  const updateRootField = (field, value) => {
+    setResume((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const handleAddSkillKeyword = (keyword) => {
+    const clean = String(keyword || '').trim();
+    if (!clean) return;
+    setResume((prev) => {
+      const currentSkills = prev.skills || [];
+      const exists = currentSkills.some((s) => s?.name?.trim().toLowerCase() === clean.toLowerCase());
+      if (exists) {
+        toast('Skill already added', { icon: 'ℹ️' });
+        return prev;
+      }
+      toast.success(`Added "${clean}" to Skills`);
+      return {
+        ...prev,
+        skills: [...currentSkills, { name: clean, level: 'Intermediate' }],
+      };
+    });
+  };
 
   const updateField = (section, field, value) => {
     const updated = { ...resume };
@@ -128,17 +181,42 @@ export default function ResumeEditor() {
   };
 
   const applyRecommendation = (rec) => {
-    try {
-      const stringified = JSON.stringify(resume);
-      if (stringified.includes(rec.originalText)) {
-        const updatedStr = stringified.replace(rec.originalText, rec.suggestedText);
-        setResume(JSON.parse(updatedStr));
-        toast.success('Successfully applied! Please review your form.');
-      } else {
-        toast.error('Could not auto-apply. Please manually copy the suggestion to the correct field.', { duration: 4000 });
+    if (!rec?.originalText || typeof rec.originalText !== 'string' || typeof rec.suggestedText !== 'string') {
+      toast.error('Invalid suggestion payload.');
+      return;
+    }
+
+    const PROTECTED_KEYS = new Set(['_id', 'id', 'userId', 'template', 'thumbnailLink', 'profilePreviewUrl', 'createdAt', 'updatedAt']);
+    let replaced = false;
+
+    const replaceFirstInValue = (val) => {
+      if (replaced || val === null || val === undefined) return val;
+      if (typeof val === 'string') {
+        if (val.includes(rec.originalText)) {
+          replaced = true;
+          return val.replace(rec.originalText, () => rec.suggestedText);
+        }
+        return val;
       }
-    } catch (e) {
-      toast.error('Could not auto-apply. Please manually copy the suggestion.');
+      if (Array.isArray(val)) {
+        return val.map((item) => replaceFirstInValue(item));
+      }
+      if (typeof val === 'object') {
+        const next = {};
+        for (const [key, entry] of Object.entries(val)) {
+          next[key] = PROTECTED_KEYS.has(key) ? entry : replaceFirstInValue(entry);
+        }
+        return next;
+      }
+      return val;
+    };
+
+    const updated = replaceFirstInValue(resume);
+    if (replaced) {
+      setResume(updated);
+      toast.success('Successfully applied! Please review your form.');
+    } else {
+      toast.error('Could not auto-apply. Please manually copy the suggestion to the correct field.', { duration: 4000 });
     }
   };
 
@@ -194,7 +272,7 @@ export default function ResumeEditor() {
           </div>
           <div className="flex items-center gap-3">
             <button
-              onClick={() => setShowAIAssistant(true)}
+              onClick={() => { setAiInitialTab('upload'); setShowAIAssistant(true); }}
               className="btn-secondary !py-2 !px-4 text-sm flex items-center gap-1.5 border-brown text-brown hover:bg-beige"
             >
               <Sparkles size={14} />
@@ -207,6 +285,77 @@ export default function ResumeEditor() {
               <Save size={14} />
               {saving ? 'Saving…' : <span className="hidden sm:inline">Save</span>}
             </button>
+          </div>
+        </div>
+
+        {/* Sticky Live ATS Score Bar */}
+        <div className="bg-beige/50 border-t border-sand/50">
+          <div className="max-w-[1600px] mx-auto px-4 py-2 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                onClick={() => setActiveTab('ats')}
+                className="flex items-center gap-2 hover:opacity-85 transition-opacity text-left"
+              >
+                <ATSScoreRing
+                  score={atsReport.overallScore}
+                  size={34}
+                  strokeWidth={3.5}
+                  label={`ATS ${atsReport.overallScore}/100`}
+                  sublabel={atsReport.grade.label}
+                />
+              </button>
+
+              {atsReport.hasJD && atsReport.jdMatchScore !== null ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('ats')}
+                  className="pl-4 border-l border-sand flex items-center gap-2 hover:opacity-85 transition-opacity text-left"
+                >
+                  <ATSScoreRing
+                    score={atsReport.jdMatchScore}
+                    size={34}
+                    strokeWidth={3.5}
+                    label={`JD Match ${atsReport.jdMatchScore}%`}
+                    sublabel={`${atsReport.keywordAnalysis.matched.length}/${atsReport.keywordAnalysis.jdKeywords.length} terms`}
+                  />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('ats')}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full bg-white border border-dashed border-brown text-brown hover:bg-beige transition-colors"
+                >
+                  <Target size={13} /> Add JD for Match Score
+                </button>
+              )}
+
+              {scoreDelta !== 0 && (
+                <span
+                  className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
+                    scoreDelta > 0
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : 'bg-red-100 text-red-700'
+                  }`}
+                >
+                  {scoreDelta > 0 ? `+${scoreDelta}` : scoreDelta} pts live
+                </span>
+              )}
+            </div>
+
+            {atsReport.insights[0] && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('ats')}
+                className="hidden md:inline-flex items-center gap-2 text-xs text-brown-dark hover:text-brown bg-white px-3 py-1.5 rounded-full border border-sand/70 transition-colors max-w-md truncate"
+              >
+                <span className="truncate">
+                  <strong>Top tip:</strong> {atsReport.insights[0].title}
+                  {atsReport.insights[0].estimatedPoints > 0 ? ` (+${atsReport.insights[0].estimatedPoints} pts)` : ''}
+                </span>
+                <ArrowRight size={12} className="flex-shrink-0" />
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -229,15 +378,46 @@ export default function ResumeEditor() {
                 >
                   <tab.icon size={14} />
                   {tab.label}
+                  {tab.key === 'ats' && issueCount > 0 && (
+                    <span className="ml-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                      {issueCount}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
           </div>
 
           {/* Form Content */}
-          <div className="p-6 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 200px)' }}>
+          <div className="p-6 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 240px)' }}>
+            {activeTab === 'ats' && (
+              <ATSInsightsPanel
+                resume={resume}
+                atsReport={atsReport}
+                onUpdateRootField={updateRootField}
+                onAddSkillKeyword={handleAddSkillKeyword}
+                onNavigateTab={setActiveTab}
+                onOpenDeepAI={() => { setAiInitialTab('analyze'); setShowAIAssistant(true); }}
+                onToggleAtsPreview={() => setShowAtsPreview((prev) => !prev)}
+                showAtsPreview={showAtsPreview}
+              />
+            )}
+
             {activeTab === 'profile' && (
               <div className="space-y-4">
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-beige/60 border border-sand/70">
+                  <div>
+                    <p className="text-xs font-semibold text-espresso">Have a previous resume?</p>
+                    <p className="text-[11px] text-warm-gray">Upload a PDF to auto-fill all fields in seconds.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setAiInitialTab('upload'); setShowAIAssistant(true); }}
+                    className="btn-secondary !py-1.5 !px-3 text-xs flex items-center gap-1.5 flex-shrink-0"
+                  >
+                    <Upload size={13} /> Upload PDF
+                  </button>
+                </div>
                 <div>
                   <label className="label">Full Name</label>
                   <input className="input-field" value={resume.profileInfo?.fullName || ''} onChange={(e) => updateField('profileInfo', 'fullName', e.target.value)} placeholder="John Doe" />
@@ -254,7 +434,30 @@ export default function ResumeEditor() {
                   )}
                 </div>
                 <div>
-                  <label className="label">Summary</label>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label className="label !mb-0">Summary</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const text = resume.profileInfo?.summary || '';
+                        if (!text.trim()) {
+                          toast.error('Write a draft summary first so AI can trim & improve it.');
+                          return;
+                        }
+                        setRewriteTarget({
+                          fieldLabel: 'Professional Summary',
+                          originalText: text,
+                          onApprove: (nextText) => {
+                            updateField('profileInfo', 'summary', nextText);
+                            toast.success('Approved summary applied!');
+                          },
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded-full bg-beige border border-sand text-brown hover:bg-sand/70 transition-colors"
+                    >
+                      <Sparkles size={11} /> Trim & Rewrite with AI
+                    </button>
+                  </div>
                   <textarea className="input-field min-h-[120px] resize-y" value={resume.profileInfo?.summary || ''} onChange={(e) => updateField('profileInfo', 'summary', e.target.value)} placeholder="Brief professional summary..." />
                 </div>
               </div>
@@ -288,13 +491,27 @@ export default function ResumeEditor() {
                   { key: 'location', label: 'Location' },
                   { key: 'startDate', label: 'Start Date', type: 'month' },
                   { key: 'endDate', label: 'End Date', type: 'month' },
-                  { key: 'description', label: 'Description', type: 'textarea' },
+                  { key: 'description', label: 'Description', type: 'textarea', aiRewrite: true },
                 ]}
                 emptyItem={{ role: '', company: '', location: '', startDate: '', endDate: '', description: '' }}
                 addLabel="Add Experience"
                 updateListItem={updateListItem}
                 addListItem={addListItem}
                 removeListItem={removeListItem}
+                onRewriteField={(index, key, fieldLabel, originalText) => {
+                  if (!originalText?.trim()) {
+                    toast.error('Write a draft description first so AI can trim & improve it.');
+                    return;
+                  }
+                  setRewriteTarget({
+                    fieldLabel: `Experience #${index + 1} · ${fieldLabel}`,
+                    originalText,
+                    onApprove: (nextText) => {
+                      updateListItem('workExperience', index, key, nextText);
+                      toast.success('Approved experience rewrite applied!');
+                    },
+                  });
+                }}
               />
             )}
 
@@ -340,7 +557,7 @@ export default function ResumeEditor() {
                 section="projects"
                 fields={[
                   { key: 'name', label: 'Project Name' },
-                  { key: 'description', label: 'Description', type: 'textarea' },
+                  { key: 'description', label: 'Description', type: 'textarea', aiRewrite: true },
                   { key: 'gitHubUrl', label: 'GitHub URL' },
                 ]}
                 emptyItem={{ name: '', description: '', gitHubUrl: '' }}
@@ -348,6 +565,20 @@ export default function ResumeEditor() {
                 updateListItem={updateListItem}
                 addListItem={addListItem}
                 removeListItem={removeListItem}
+                onRewriteField={(index, key, fieldLabel, originalText) => {
+                  if (!originalText?.trim()) {
+                    toast.error('Write a draft description first so AI can trim & improve it.');
+                    return;
+                  }
+                  setRewriteTarget({
+                    fieldLabel: `Project #${index + 1} · ${fieldLabel}`,
+                    originalText,
+                    onApprove: (nextText) => {
+                      updateListItem('projects', index, key, nextText);
+                      toast.success('Approved project rewrite applied!');
+                    },
+                  });
+                }}
               />
             )}
 
@@ -464,11 +695,35 @@ export default function ResumeEditor() {
         </div>
 
         {/* Right Panel - Preview */}
-        <div className="hidden lg:block lg:w-1/2 bg-sand/20 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 130px)' }}>
+        <div className="hidden lg:block lg:w-1/2 bg-sand/20 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 180px)' }}>
+          <div className="sticky top-0 z-10 bg-white/95 backdrop-blur border-b border-sand/40 px-6 py-2 flex items-center justify-between">
+            <span className="text-xs font-medium text-brown-dark">
+              {showAtsPreview ? 'Plain-Text ATS Parser View' : 'Visual Resume Preview'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAtsPreview((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-brown hover:text-brown-dark px-2.5 py-1 rounded-md border border-sand bg-beige/40 hover:bg-beige transition-colors"
+            >
+              {showAtsPreview ? <Eye size={12} /> : <FileSearch size={12} />}
+              {showAtsPreview ? 'Visual View' : 'What the ATS Sees'}
+            </button>
+          </div>
           <div className="p-8 flex justify-center">
-            <div className="w-full max-w-[210mm] bg-white shadow-elevated rounded-lg overflow-hidden" id="resume-preview">
-              <TemplateComponent resume={resume} />
-            </div>
+            {showAtsPreview ? (
+              <div className="w-full max-w-[210mm] bg-white shadow-elevated rounded-lg p-8 border border-sand/60">
+                <p className="text-xs text-warm-gray mb-4">
+                  This is the linear text order automated ATS parsers (Workday, Greenhouse, Taleo) extract from your resume.
+                </p>
+                <pre className="whitespace-pre-wrap font-mono text-xs text-espresso leading-relaxed">
+                  {atsReport.plainTextPreview || 'Start filling in your details to preview how an ATS reads your resume.'}
+                </pre>
+              </div>
+            ) : (
+              <div className="w-full max-w-[210mm] bg-white shadow-elevated rounded-lg overflow-hidden" id="resume-preview">
+                <TemplateComponent resume={resume} />
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -478,14 +733,26 @@ export default function ResumeEditor() {
         onClose={() => setShowAIAssistant(false)} 
         currentResume={resume} 
         onResumeParsed={handleResumeParsed} 
-        applyRecommendation={applyRecommendation} 
+        applyRecommendation={applyRecommendation}
+        initialTab={aiInitialTab}
+      />
+
+      <AIRewriteModal
+        isOpen={!!rewriteTarget}
+        onClose={() => setRewriteTarget(null)}
+        fieldLabel={rewriteTarget?.fieldLabel}
+        originalText={rewriteTarget?.originalText}
+        careerTrack={resume?.careerTrack}
+        targetRole={resume?.targetRole}
+        jobDescription={resume?.jobDescription}
+        onApprove={(nextText) => rewriteTarget?.onApprove(nextText)}
       />
     </div>
   );
 }
 
 /* Reusable List Section Component */
-function ListSection({ items, section, fields, emptyItem, addLabel, updateListItem, addListItem, removeListItem, compact }) {
+function ListSection({ items, section, fields, emptyItem, addLabel, updateListItem, addListItem, removeListItem, compact, onRewriteField }) {
   return (
     <div className="space-y-4">
       {items.map((item, index) => (
@@ -499,7 +766,18 @@ function ListSection({ items, section, fields, emptyItem, addLabel, updateListIt
           <div className={compact ? 'flex gap-3 items-end' : 'space-y-3'}>
             {fields.map((f) => (
               <div key={f.key} className={compact ? 'flex-1' : ''}>
-                <label className="text-xs font-medium text-warm-gray mb-1 block">{f.label}</label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="text-xs font-medium text-warm-gray block">{f.label}</label>
+                  {f.aiRewrite && onRewriteField && (
+                    <button
+                      type="button"
+                      onClick={() => onRewriteField(index, f.key, f.label, item[f.key] || '')}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-beige border border-sand text-brown hover:bg-sand/70 transition-colors"
+                    >
+                      <Sparkles size={10} /> Trim & Rewrite with AI
+                    </button>
+                  )}
+                </div>
                 {f.type === 'textarea' ? (
                   <textarea
                     className="input-field min-h-[80px] resize-y text-sm"

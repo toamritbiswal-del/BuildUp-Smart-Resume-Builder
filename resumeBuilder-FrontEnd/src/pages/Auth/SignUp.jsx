@@ -33,7 +33,8 @@ export default function SignUp() {
       toast.success('Account created! Check your email to verify.');
       navigate('/verify-email', { state: { email: form.email } });
     } catch (err) {
-      const msg = err.response?.data?.message || err.response?.data?.error || 'Registration failed.';
+      const data = err.response?.data;
+      const msg = (typeof data?.errors === 'string' && data.errors) || data?.message || data?.error || 'Registration failed.';
       toast.error(msg);
     } finally {
       setLoading(false);

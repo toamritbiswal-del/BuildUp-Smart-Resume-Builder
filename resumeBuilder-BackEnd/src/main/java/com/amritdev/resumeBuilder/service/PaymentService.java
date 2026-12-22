@@ -6,11 +6,13 @@ import java.util.UUID;
 import org.json.JSONObject;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import com.amritdev.resumeBuilder.document.Payment;
 import com.amritdev.resumeBuilder.document.User;
 import com.amritdev.resumeBuilder.dto.AuthResponse;
+import com.amritdev.resumeBuilder.exception.ResourceNotFoundException;
 import com.amritdev.resumeBuilder.repository.PaymentRepository;
 import com.amritdev.resumeBuilder.repository.UserRepository;
 import com.amritdev.resumeBuilder.utl.AppConstants;
@@ -35,9 +37,24 @@ public class PaymentService {
     @Value("${razorpay.key.secret}")
     private String razorpaySecret;
 
+    private volatile RazorpayClient razorpayClient;
+
+    private RazorpayClient getRazorpayClient() throws RazorpayException {
+        RazorpayClient client = this.razorpayClient;
+        if (client == null) {
+            synchronized (this) {
+                client = this.razorpayClient;
+                if (client == null) {
+                    client = new RazorpayClient(razorpayKey, razorpaySecret);
+                    this.razorpayClient = client;
+                }
+            }
+        }
+        return client;
+    }
+
     public Payment createOrder(Object principal, String plan) throws RazorpayException {
         AuthResponse authResponse = authService.getProfile(principal);
-        RazorpayClient razorpayClient = new RazorpayClient(razorpayKey, razorpaySecret);
         int amount = 99900; // in paise
         String currency = "INR";
         String receipt = "receipt_" + AppConstants.PREMIUM + UUID.randomUUID().toString().substring(0, 8);
@@ -45,15 +62,24 @@ public class PaymentService {
         orderRequest.put("amount", amount);
         orderRequest.put("currency", currency);
         orderRequest.put("receipt", receipt);
-        Order order = razorpayClient.orders.create(orderRequest);
+        Order order = getRazorpayClient().orders.create(orderRequest);
         Payment newPayment = Payment.builder().userId(authResponse.getId()).amount(amount).currency(currency)
                 .receipt(receipt).razorpayOrderId(order.get("id")).status(AppConstants.CREATED).plan(plan)
                 .build();
         return paymentRepository.save(newPayment);
     }
 
-    public boolean verifyPayment(String razorpayOrderId, String razorpayPaymentId, String razorpaySignature)
-            throws RazorpayException {
+    public boolean verifyPayment(String razorpayOrderId, String razorpayPaymentId, String razorpaySignature,
+            Object principal) throws RazorpayException {
+        AuthResponse authResponse = authService.getProfile(principal);
+        Payment payment = paymentRepository.findByRazorpayOrderId(razorpayOrderId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
+        if (!authResponse.getId().equals(payment.getUserId())) {
+            throw new AccessDeniedException("You do not have access to this payment order");
+        }
+        if ("paid".equalsIgnoreCase(payment.getStatus())) {
+            return true;
+        }
         try {
             JSONObject attributes = new JSONObject();
             attributes.put("razorpay_order_id", razorpayOrderId);
@@ -61,13 +87,11 @@ public class PaymentService {
             attributes.put("razorpay_signature", razorpaySignature);
             boolean isValid = Utils.verifyPaymentSignature(attributes, razorpaySecret);
             if (isValid) {
-                Payment payment = paymentRepository.findByRazorpayOrderId(razorpayOrderId)
-                        .orElseThrow(() -> new RuntimeException("Payment not found"));
                 payment.setStatus("paid");
                 payment.setRazorpayPaymentId(razorpayPaymentId);
                 payment.setRazorpaySignature(razorpaySignature);
                 paymentRepository.save(payment);
-                upgardeUserSubscription(payment.getUserId(), payment.getPlan());
+                upgradeUserSubscription(payment.getUserId(), payment.getPlan());
                 return true;
             }
             return false;
@@ -75,18 +99,22 @@ public class PaymentService {
             log.error("Error verifying payment", e);
             return false;
         }
-
     }
 
-    private void upgardeUserSubscription(String userId, String plan) {
-        User user = userRepository.findById(userId).orElseThrow(() -> new RuntimeException("User not found"));
+    private void upgradeUserSubscription(String userId, String plan) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         user.setSubscriptionPlan(plan);
         userRepository.save(user);
     }
 
-    public Payment getPaymentDetails(String orderId) {
+    public Payment getPaymentDetails(String orderId, Object principal) {
+        AuthResponse authResponse = authService.getProfile(principal);
         Payment paymentDetails = paymentRepository.findByRazorpayOrderId(orderId)
-                .orElseThrow(() -> new RuntimeException("Payment not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
+        if (!authResponse.getId().equals(paymentDetails.getUserId())) {
+            throw new AccessDeniedException("You do not have access to this payment order");
+        }
         return paymentDetails;
     }
 

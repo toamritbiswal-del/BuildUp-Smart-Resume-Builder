@@ -2,18 +2,54 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { loginUser } from '../../api/authApi';
-import { Eye, EyeOff, Mail, Lock } from 'lucide-react';
+import { Eye, EyeOff, Mail, Lock, User, Crown } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Navbar from '../../components/Navbar/Navbar';
+
+const DEMO_ACCOUNTS = [
+  {
+    label: 'Demo User (Basic)',
+    email: 'demo@example.com',
+    password: 'DemoUser@123',
+    badge: 'Basic',
+    icon: User,
+  },
+  {
+    label: 'Demo User (Premium)',
+    email: 'premium@example.com',
+    password: 'DemoPro@123',
+    badge: 'Premium',
+    icon: Crown,
+  },
+];
 
 export default function Login() {
   const [form, setForm] = useState({ email: '', password: '' });
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [demoLoadingEmail, setDemoLoadingEmail] = useState(null);
   const { login } = useAuth();
   const navigate = useNavigate();
 
   const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
+
+  const performLogin = async (credentials) => {
+    setLoading(true);
+    try {
+      const res = await loginUser(credentials);
+      const { token, ...user } = res.data.response;
+      login(user, token);
+      toast.success('Welcome back!');
+      navigate('/dashboard');
+    } catch (err) {
+      const data = err.response?.data;
+      const msg = (typeof data?.errors === 'string' && data.errors) || data?.message || data?.error || 'Login failed. Please try again.';
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+      setDemoLoadingEmail(null);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -21,19 +57,14 @@ export default function Login() {
       toast.error('Please fill in all fields');
       return;
     }
-    setLoading(true);
-    try {
-      const res = await loginUser(form);
-      const { token, ...user } = res.data.response;
-      login(user, token);
-      toast.success('Welcome back!');
-      navigate('/dashboard');
-    } catch (err) {
-      const msg = err.response?.data?.message || err.response?.data?.error || 'Login failed. Please try again.';
-      toast.error(msg);
-    } finally {
-      setLoading(false);
-    }
+    await performLogin(form);
+  };
+
+  const handleDemoLogin = async (account) => {
+    const credentials = { email: account.email, password: account.password };
+    setForm(credentials);
+    setDemoLoadingEmail(account.email);
+    await performLogin(credentials);
   };
 
   return (
@@ -105,11 +136,52 @@ export default function Login() {
                   Sign up
                 </Link>
               </p>
-              <Link to="/resend-verification" className="text-xs text-warm-gray hover:text-brown transition-colors">
+              <Link to="/verify-email" className="text-xs text-warm-gray hover:text-brown transition-colors">
                 Didn't verify your email?
               </Link>
             </div>
           </div>
+
+          {import.meta.env.DEV && (
+            <div className="card p-5 mt-5 bg-beige/60 border-sand">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-xs font-semibold uppercase tracking-wide text-brown-dark">
+                  Quick Test Login
+                </span>
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-sand/70 text-brown-dark font-medium">
+                  Dev Only
+                </span>
+              </div>
+              <div className="space-y-2.5">
+                {DEMO_ACCOUNTS.map((account) => {
+                  const Icon = account.icon;
+                  const isBusy = demoLoadingEmail === account.email;
+                  return (
+                    <button
+                      key={account.email}
+                      type="button"
+                      disabled={loading}
+                      onClick={() => handleDemoLogin(account)}
+                      className="w-full flex items-center justify-between gap-3 p-3 rounded-lg bg-white border border-sand hover:border-brown transition-colors text-left disabled:opacity-60"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-sm font-medium text-espresso">
+                          <Icon size={14} className={account.badge === 'Premium' ? 'text-accent' : 'text-brown'} />
+                          {account.label}
+                        </div>
+                        <p className="text-xs text-warm-gray truncate mt-0.5">
+                          {account.email} · {account.password}
+                        </p>
+                      </div>
+                      <span className="text-xs font-medium text-brown whitespace-nowrap">
+                        {isBusy ? 'Signing in…' : 'Use →'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

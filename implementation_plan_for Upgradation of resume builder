@@ -1,0 +1,79 @@
+# Transition to Microservices and AI Job Search Engine
+
+This document outlines the architectural upgrade from a monolithic Spring Boot backend to a microservices ecosystem, focusing on adding a powerful, AI-driven global job search feature that sources roles from various platforms (LinkedIn, Naukri, etc.) and intelligently matches them to the user's parsed resume.
+
+> [!IMPORTANT]  
+> Transitioning to microservices requires more infrastructure management. We will need to set up an API Gateway, Service Registry, and potentially a message broker for asynchronous communication.
+
+## User Review Required
+
+Before we begin coding, please review the proposed architecture and the methodology for scraping/fetching jobs, as this involves significant technical decisions regarding data sourcing. Let me know your thoughts on the Open Questions section at the bottom.
+
+## Proposed Microservices Architecture
+
+Instead of one single Spring Boot application, the backend will be split into specialized services:
+
+1. **API Gateway (`api-gateway`)**: Built with Spring Cloud Gateway. Serves as the single entry point for the frontend, handling routing, CORS, and verifying JWT tokens.
+2. **Service Discovery (`eureka-server`)**: Netflix Eureka to allow microservices to find and communicate with each other dynamically.
+3. **User Service (`user-service`)**: Handles user registration, authentication (JWT generation), and user profile management.
+4. **Resume Core Service (`resume-service`)**: Solely responsible for CRUD operations on resumes, PDF generation, and saving user data.
+5. **AI Optimizer Service (`ai-optimizer-service`)**: Handles the Gemini 1.5 integration for parsing PDFs, generating ATS scores, and suggesting improvements.
+6. **Job Aggregator Service (`job-aggregator-service`)**: The new service. Responsible for fetching job postings globally (integrating with different data sources).
+7. **AI Matcher & Alert Service (`ai-matcher-service`)**: Compares aggregated jobs with the user's resume, computes a match score, and formats the output for the frontend.
+
+---
+
+## The AI Global Job Search Strategy
+
+Building a search that goes through "the entire internet" and major platforms like LinkedIn and Naukri requires a smart data collection strategy.
+
+### 1. Data Sourcing (The Aggregator)
+Directly scraping LinkedIn and Naukri is highly restrictive due to intense anti-bot protections. I suggest three parallel approaches:
+- **Aggregator APIs (Recommended)**: Use services like APIs available on RapidAPI (e.g., *JSearch*, *LinkedIn Jobs API*) or Google Jobs through **SerpApi**. These services do the heavy lifting of parsing job boards and return clean JSON.
+- **RSS Feeds & Open Boards**: Ingest data from open job boards or government listings.
+- **Custom Scraper (Optional Fallback)**: A custom JS/Python microservice using Playwright/Selenium for specific localized boards, though this requires high maintenance.
+
+### 2. The AI Matcher Engine
+Once the `job-aggregator-service` fetches a list of jobs based on the user's title/keywords, it passes them to the `ai-matcher-service`.
+- **Input**: The User's full parsed resume schema + List of 20-30 fetched job descriptions.
+- **Processing**: We send a batch request to **Google Gemini AI**.
+- **Prompt Logic**: *"Here is a user's resume and an array of job postings. Score each job from 0 to 100 based on how well the candidate fits. Return the top 5 matches in JSON format, highlighting 3 missing skills for each, and extract the direct application link."*
+
+### 3. Extra Features to Add
+Since we are building this powerful engine, we can easily add:
+- **Auto Cover Letter Generation**: For every job match, add a button that generates a hyper-personalized cover letter tailored *specifically* to that job description.
+- **Background Alerts**: Send the user an email if a >90% match job gets posted using a background scheduler and Spring Mail.
+- **Resume Tailoring**: A "Tailor Resume for this Job" button. The AI takes the user's base resume and automatically rewrites the bullet points to better match the specific keywords of the matched job.
+
+---
+
+## Implementation Phases
+
+### Phase 1: Microservices Skeleton
+- Restructure the `resumeBuilder-BackEnd` into a multi-module Maven project.
+- Create the Gateway, Eureka Server, and split the monolith into `user-service`, `resume-service`, and `ai-service`.
+- Ensure the frontend successfully connects through the new API Gateway.
+
+### Phase 2: Job Aggregator Integration
+- Create `job-aggregator-service`.
+- Choose the search API (e.g., JSearch via RapidAPI) and implement the fetching logic based on simple keywords (e.g., "Software Engineer Remote").
+
+### Phase 3: AI Matching Engine
+- Build the `ai-matcher-service`.
+- Write the Gemini integration prompts that do the heavy comparison between the Fetched Jobs and User Resumes.
+- Expose the `/api/jobs/matches` endpoint to the frontend.
+
+### Phase 4: Frontend UI Updates
+- Create a dedicated "Job Matches" dashboard in React.
+- Display job cards containing: Job title, Company, AI Match Score, Location, Required Skills, and the Direct Apply Link.
+- Add the "Auto-Generate Cover Letter" modal.
+
+---
+
+## Open Questions
+
+> [!WARNING]  
+> Please provide your feedback on the following implementation details:
+> 1. **Codebase Structure**: Would you like the backend microservices to exist in the same repository under `resumeBuilder-BackEnd` (as a multi-module Maven project), or do you want to create brand new repositories for each service? (Multi-module is easier for local development).
+> 2. **Job Data Provider**: To get reliable data from LinkedIn/Naukri/Google Jobs, we should use a third-party API aggregator to avoid IP bans. Are you open to creating a free RapidAPI or SerpApi account to get api keys for this? 
+> 3. **Messaging**: Should we implement something like RabbitMQ or Kafka for asynchronous communication now, or stick to simpler HTTP REST calls between our internal microservices for simplicity in version 1.0?

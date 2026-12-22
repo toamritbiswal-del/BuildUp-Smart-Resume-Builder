@@ -5,3 +5,5 @@ export const parsePdfResume = (formData) => API.post('/api/ai/parse-pdf', formDa
 });
 
 export const analyzeResume = (data) => API.post('/api/ai/analyze', data);
+
+export const rewriteTextWithAI = (data) => API.post('/api/ai/rewrite', data);

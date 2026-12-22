@@ -2,7 +2,7 @@
 
 <div align="center">
   <h3>AI-Powered Resume Optimization & Parsing</h3>
-  <p>An intelligent platform for crafting standout resumes, featuring smart PDF parsing via Apache PDFBox, AI-driven content optimization with Google Gemini 1.5 Flash, and dynamic ATS scoring.</p>
+  <p>An intelligent platform for crafting standout resumes, featuring smart PDF parsing via Apache PDFBox, AI-driven content optimization with Google Gemini, and dynamic ATS scoring.</p>
 </div>
 
 ## 🌟 Key Features
@@ -25,7 +25,7 @@
 - **Networking**: Axios
 
 ### Backend (`resumeBuilder-BackEnd`)
-- **Framework**: Java 21 + Spring Boot 3.x
+- **Framework**: Java 21 + Spring Boot 4.x
 - **Database**: MongoDB (Spring Data MongoDB)
 - **Security**: Spring Security + JWT (JSON Web Tokens)
 - **AI & Parsing**: Apache PDFBox 3.0.1, Google Gemini API
